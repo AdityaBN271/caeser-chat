@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Secure Chat</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        /* Basic Setup */
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background: linear-gradient(120deg, #2d3748 0%, #4a5568 100%);
+            margin: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            color: #e2e8f0;
+        }
+
+        /* Centered Chat Container */
+        .chat-container {
+            height: 80vh;
+            min-height: 500px;
+            width: 90vw;
+            max-width: 600px;
+            display: flex;
+            flex-direction: column;
+            background-color: #2d3748;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+            border-radius: 20px;
+            border: 1px solid #4a5568;
+            overflow: hidden;
+        }
+
+        /* Chat Header */
+        .chat-header {
+            padding: 15px 20px;
+            border-bottom: 1px solid #4a5568;
+            background-color: #1a202c;
+            text-align: center;
+            font-weight: bold;
+            color: #a0aec0;
+        }
+        
+        .chat-header p {
+            margin: 0;
+        }
+
+        /* Messages Area */
+        .chat-messages {
+            flex-grow: 1;
+            padding: 20px;
+            overflow-y: auto;
+            list-style-type: none;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* General style for all message bubbles */
+        .chat-messages li {
+            padding: 10px 15px;
+            border-radius: 18px;
+            margin-bottom: 10px;
+            max-width: 75%;
+            word-wrap: break-word;
+        }
+        
+        /* Style for messages YOU SENT */
+        li.sent {
+            background-color: #6b46c1;
+            color: white;
+            align-self: flex-end;
+        }
+
+        /* Style for messages YOU RECEIVED */
+        li.received {
+            background-color: #4a5568;
+            color: #e2e8f0;
+            align-self: flex-start;
+        }
+        
+        /* Chat Input Area */
+        .chat-input {
+            display: flex;
+            padding: 15px 20px;
+            border-top: 1px solid #4a5568;
+            background-color: #1a202c;
+        }
+
+        #message_input {
+            flex-grow: 1;
+            border: 1px solid #4a5568;
+            padding: 10px 15px;
+            border-radius: 20px;
+            font-size: 1em;
+            outline: none;
+            background-color: #2d3748;
+            color: #e2e8f0;
+        }
+        
+        #message_input:focus {
+            border-color: #7f5ad5;
+        }
+
+        #send_button {
+            background-color: #6b46c1;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 20px;
+            margin-left: 10px;
+            cursor: pointer;
+            font-size: 1em;
+            font-weight: bold;
+            transition: background-color 0.2s;
+        }
+        
+        #send_button:hover {
+            background-color: #553c9a;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="chat-container">
+        <div class="chat-header">
+            <p>🔒 Secure Chat</p>
+        </div>
+        <ul class="chat-messages" id="messages">
+            </ul>
+        <div class="chat-input">
+            <input type="text" id="message_input" placeholder="Type your message...">
+            <button id="send_button">Send</button>
+        </div>
+    </div>
+
+    <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+    <script>
+        const socket = io();
+        const messageInput = document.getElementById('message_input');
+        const sendButton = document.getElementById('send_button');
+        const messagesList = document.getElementById('messages');
+        
+        let secretKey = 0;
+        let mySid = '';
+
+        document.addEventListener('DOMContentLoaded', () => {
+            // THIS IS THE LINE THAT CREATES THE POP-UP PROMPT
+            const keyInput = prompt("Please enter the secret numeric key for this session:");
+            secretKey = parseInt(keyInput);
+
+            if (isNaN(secretKey)) {
+                alert("Invalid key. Please refresh and enter a number to chat securely.");
+                messageInput.disabled = true;
+                sendButton.disabled = true;
+            }
+        });
+
+        socket.on('your_sid', function(data) {
+            mySid = data.sid;
+        });
+
+        function caesarCipher(text, shift, mode) {
+            if (mode === 'decrypt') {
+                shift = -shift;
+            }
+            let result = "";
+            for (let i = 0; i < text.length; i++) {
+                let char = text[i];
+                if (char.match(/[a-z]/i)) {
+                    let code = text.charCodeAt(i);
+                    let base = (code >= 65 && code <= 90) ? 65 : 97;
+                    let shiftedCode = (code - base + shift + 26) % 26 + base;
+                    result += String.fromCharCode(shiftedCode);
+                } else {
+                    result += char;
+                }
+            }
+            return result;
+        }
+
+        function sendMessage() {
+            const message = messageInput.value;
+            if (message && !isNaN(secretKey)) {
+                const encryptedMessage = caesarCipher(message, secretKey, 'encrypt');
+                socket.send(encryptedMessage);
+                messageInput.value = '';
+            }
+        }
+
+        sendButton.addEventListener('click', sendMessage);
+        messageInput.addEventListener('keypress', (event) => {
+            if (event.key === 'Enter') {
+                sendMessage();
+            }
+        });
+
+        socket.on('new_message', function(data) {
+            if (!isNaN(secretKey)) {
+                const encryptedMsg = data.message;
+                const senderSid = data.sender_sid;
+
+                const decryptedMsg = caesarCipher(encryptedMsg, secretKey, 'decrypt');
+                
+                const item = document.createElement('li');
+                item.textContent = decryptedMsg;
+
+                if (senderSid === mySid) {
+                    item.classList.add('sent');
+                } else {
+                    item.classList.add('received');
+                }
+
+                messagesList.appendChild(item);
+                messagesList.scrollTop = messagesList.scrollHeight;
+            }
+        });
+    </script>
+</body>
+</html>
